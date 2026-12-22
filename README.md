@@ -83,5 +83,6 @@ judge. When the daily limit is reached, the run stops, and the same command cont
 | `src/main/java/wonderland/models` | The helper LLM, HyDE and the reranker |
 | `src/main/java/wonderland/evaluation` | The experiments, the judge and the four metrics |
 | `stages/part1` to `stages/part6` | The complete project after each part of the course |
+| [`DECISIONS.md`](DECISIONS.md) | What was built and why, the results, and what is still open |
 
 Every setting can also be changed from outside for a single run, for example `WONDERLAND_USE_HYDE=true ./wonderland`.
