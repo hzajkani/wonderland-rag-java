@@ -1,0 +1,18 @@
+# Without a key and without a daily limit: a model on your own computer (about 16 GB of free memory).
+#   ollama pull gpt-oss:20b
+#   SPRING_PROFILES_ACTIVE=ollama ./wonderland part6
+spring:
+  ai:
+    openai:
+      base-url: http://localhost:11434/v1
+      api-key: ollama            # not checked, but it must not be empty
+      timeout: 10m               # a slow computer needs longer than the default, one minute
+      max-retries: 3             # no limits here, so report a failure soon
+      chat:
+        model: gpt-oss:20b
+
+wonderland:
+  evaluation:
+    judge-model: gpt-oss:20b     # grades its own answers here, so read the scores with care
+    question-limit: 6
+    pause: 0s

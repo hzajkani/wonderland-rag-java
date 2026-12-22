@@ -1,0 +1,67 @@
+# --- LLM ---
+spring:
+  config:
+    import:
+      - "optional:file:.env[.properties]"        # reads GROQ_API_KEY from the .env file
+      - "classpath:evaluation.yml"               # the settings of the evaluation lab
+  ai:
+    openai:
+      base-url: https://api.groq.com/openai/v1
+      api-key: ${GROQ_API_KEY}
+      max-retries: 10                            # 10 x 8 seconds, longer than any limit per minute
+      chat:
+        model: openai/gpt-oss-120b
+        max-completion-tokens: 2048
+        # temperature: 0.01
+        # top-p: 0.95
+        replay-reasoning-content: false          # do not send the model's old "thinking" back to it
+
+# --- Embedding model: runs on this computer, downloaded from Hugging Face on the first start ---
+    model:
+      embedding: transformers
+    embedding:
+      transformer:
+        onnx:
+          model-uri: https://huggingface.co/${wonderland.embedding-model}/resolve/main/onnx/model.onnx
+        tokenizer:
+          uri: https://huggingface.co/${wonderland.embedding-model}/resolve/main/tokenizer.json
+          options:
+            maxLength: 512                       # the model reads no more than this; the rest is cut off
+        cache:
+          directory: local_storage/embedding_model
+
+# --- Console: only the conversation, no banner and no framework messages ---
+  main:
+    banner-mode: "off"
+    lazy-initialization: true                    # build only what the command needs: the chat or the lab
+logging:
+  level:
+    root: warn
+
+# --- The project's own settings, read by WonderlandProperties ---
+wonderland:
+  # System prompt
+  system-prompt: >-
+    You are a helpful assistant that answers questions about the provided documents.
+    Use only the retrieved context.
+    If the answer is not in the context, say that you don't know.
+
+  # Embedding model
+  embedding-model: BAAI/bge-small-en-v1.5
+
+  # RAG and vector store
+  similarity-top-k: 20
+  chunk-size: 384
+  chunk-overlap: 40
+
+  # Reranker
+  reranker-model: cross-encoder/ms-marco-MiniLM-L-6-v2
+  reranker-top-n: 5
+
+  # Chat memory
+  chat-memory-token-limit: 2000
+
+  # Paths, seen from the root of the project
+  data-path: data
+  vector-store-path: local_storage/vector_store
+  reranker-model-path: local_storage/reranker_model

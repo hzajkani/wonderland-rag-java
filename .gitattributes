@@ -1,0 +1,7 @@
+# Documents stay exactly as they are: other line endings would shift the chunks, and with them all results
+data/** -text
+
+# The start scripts need the line endings of the system they run on
+mvnw text eol=lf
+wonderland text eol=lf
+*.cmd text eol=crlf

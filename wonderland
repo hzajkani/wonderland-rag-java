@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts the project:
+#   ./wonderland                      the chatbot
+#   ./wonderland evaluate baseline    one stage of the evaluation lab
+#   ./wonderland part2                the project as it was after Part 2 of the guide (part1 to part6)
+cd "$(dirname "$0")" || exit 1
+
+project=.
+case "$1" in
+    part[1-6]) project="stages/$1"; shift ;;
+esac
+exec ./mvnw -q -f "$project" spring-boot:run -Dspring-boot.run.arguments="$*"

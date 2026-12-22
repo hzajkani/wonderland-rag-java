@@ -1,0 +1,62 @@
+# The settings of the evaluation lab, read by EvaluationProperties
+wonderland:
+  evaluation:
+    # Judge: a different model from the one that answers, so nobody grades their own work
+    judge-model: openai/gpt-oss-20b
+    judge-reasoning-effort: low
+    judge-max-tokens: 2048
+
+    # Compares the wording of two short texts (one quarter of Answer Correctness)
+    similarity-model: sentence-transformers/all-MiniLM-L6-v2
+
+    # Remove a line to skip that metric and save judge calls
+    metrics:
+      - faithfulness
+      - answer_correctness
+      - context_precision
+      - context_recall
+
+    question-limit: 1    # only the first questions; 6 runs them all
+    pause: 60s           # after every question, for the limit per minute; 0s without a limit
+
+    # Stage 1: baseline
+    baseline-top-k: 2
+
+    # Stage 2: chunking
+    chunking-configs:
+      - {chunk-size: 256, chunk-overlap: 25}
+      - {chunk-size: 384, chunk-overlap: 40}
+      - {chunk-size: 512, chunk-overlap: 50}
+
+    # Paths
+    results-path: evaluation/evaluation_results
+    vector-stores-path: evaluation/evaluation_vector_stores
+    similarity-model-path: evaluation/evaluation_embedding_models
+
+    # Questions with their reference answers ("ground truth")
+    questions:
+      - question: Who is Alice and what is her sister doing at the beginning of the story?
+        reference: >-
+          Alice is a young girl who goes on an adventure. Her sister is sitting on the bank by her,
+          reading a book, but Alice finds it uninteresting because it has no pictures or conversations.
+      - question: What does the White Rabbit take out of its waistcoat-pocket?
+        reference: >-
+          The White Rabbit takes a watch out of its waistcoat-pocket and looks at it before hurrying on.
+      - question: What is written on the bottle that Alice finds, and what happens when she drinks from it?
+        reference: >-
+          The words 'DRINK ME' are printed on the bottle in large letters.
+          After drinking it, Alice shrinks down to be only ten inches high.
+      - question: Describe the character of the Caterpillar.
+        reference: >-
+          The Caterpillar is a large, blue caterpillar found sitting on top of a mushroom, smoking a
+          long hookah. It speaks in a sleepy, languid voice and gives Alice short, sometimes cryptic advice.
+      # The answer is not in the book
+      - question: What is the capital of Germany?
+        reference: >-
+          The story of Alice's Adventures in Wonderland does not contain information about the
+          capital of Germany.
+      # The book does not give a reason
+      - question: Why did the Mad Hatter and the March Hare put the Dormouse in the teapot?
+        reference: >-
+          The story does not give a reason. As Alice leaves the tea-party, she looks back and sees the
+          March Hare and the Hatter trying to put the Dormouse into the teapot.

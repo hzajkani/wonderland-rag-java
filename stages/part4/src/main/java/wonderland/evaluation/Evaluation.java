@@ -1,0 +1,65 @@
+package wonderland.evaluation;
+
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.rag.retrieval.search.DocumentRetriever;
+import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.stereotype.Component;
+
+import wonderland.config.WonderlandProperties;
+import wonderland.engine.DocumentIndex;
+
+/** The stages of the evaluation lab. A stage lists the systems to compare; the runner does the rest. */
+@Component
+public class Evaluation {
+
+    private final EmbeddingModel embeddingModel;
+    private final DocumentIndex documentIndex;
+    private final ExperimentRunner runner;
+    private final WonderlandProperties product;
+    private final EvaluationProperties lab;
+
+    public Evaluation(
+            EmbeddingModel embeddingModel,
+            DocumentIndex documentIndex,
+            ExperimentRunner runner,
+            WonderlandProperties product,
+            EvaluationProperties lab) {
+        this.embeddingModel = embeddingModel;
+        this.documentIndex = documentIndex;
+        this.runner = runner;
+        this.product = product;
+        this.lab = lab;
+    }
+
+    public void run(String stage) throws Exception {
+        List<Experiment> experiments = switch (stage) {
+            case "baseline" -> baseline();
+            default -> throw new IllegalArgumentException("Unknown evaluation stage: " + stage);
+        };
+        runner.run(stage, experiments);
+    }
+
+    /** Stage 1: the simple pipeline with the current settings. Every later stage is compared with it. */
+    private List<Experiment> baseline() {
+        return List.of(simplePipeline(product.chunkSize(), product.chunkOverlap()));
+    }
+
+    private Experiment simplePipeline(int chunkSize, int chunkOverlap) {
+        return new Experiment(
+                Map.of("chunk_size", chunkSize, "overlap", chunkOverlap, "top_k", lab.baselineTopK()),
+                vectorSearch(index(chunkSize, chunkOverlap), lab.baselineTopK()));
+    }
+
+    /** The lab has its own folder for indexes; the product's index stays untouched. */
+    private VectorStore index(int chunkSize, int chunkOverlap) {
+        return documentIndex.load(embeddingModel, lab.vectorStoresPath(), chunkSize, chunkOverlap);
+    }
+
+    private static DocumentRetriever vectorSearch(VectorStore index, int topK) {
+        return VectorStoreDocumentRetriever.builder().vectorStore(index).topK(topK).build();
+    }
+}

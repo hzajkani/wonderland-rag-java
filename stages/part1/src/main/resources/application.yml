@@ -1,0 +1,22 @@
+# --- LLM ---
+spring:
+  config:
+    import: "optional:file:.env[.properties]"    # reads GROQ_API_KEY from the .env file
+  ai:
+    openai:
+      base-url: https://api.groq.com/openai/v1
+      api-key: ${GROQ_API_KEY}
+      max-retries: 10                            # 10 x 8 seconds, longer than any limit per minute
+      chat:
+        model: openai/gpt-oss-120b
+        max-completion-tokens: 2048
+        # temperature: 0.01
+        # top-p: 0.95
+        replay-reasoning-content: false          # do not send the model's old "thinking" back to it
+
+# --- Console: only the conversation, no banner and no framework messages ---
+  main:
+    banner-mode: "off"
+logging:
+  level:
+    root: warn
