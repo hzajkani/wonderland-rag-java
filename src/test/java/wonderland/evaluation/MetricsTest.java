@@ -11,7 +11,10 @@ import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.converter.BeanOutputConverter;
 
 import wonderland.FakeChatModel;
 import wonderland.TestSettings;
@@ -89,5 +92,12 @@ class MetricsTest {
         judge.fillIn(Metrics.Claims.class, "two");
         assertThat(judge.calls()).isEqualTo(2);
         assertThat(judge.tokens()).isEqualTo(240);
+    }
+
+    /** Groq refuses a schema with a "format" for a number, and Spring AI writes one for every int. */
+    @ParameterizedTest
+    @ValueSource(classes = {Metrics.Claims.class, Metrics.Chunks.class, Metrics.Comparison.class})
+    void groqAcceptsTheForms(Class<?> form) {
+        assertThat(new BeanOutputConverter<>(form).getJsonSchema()).doesNotContain("\"format\"");
     }
 }

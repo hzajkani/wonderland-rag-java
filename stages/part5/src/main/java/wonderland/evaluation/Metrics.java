@@ -73,7 +73,8 @@ public class Metrics {
     record Chunks(List<Chunk> chunks) {
     }
 
-    record Chunk(int number, String reason, boolean useful) {
+    /** The number is a short, because Groq refuses the schema that Spring AI writes for an int. */
+    record Chunk(short number, String reason, boolean useful) {
     }
 
     private double contextPrecision(Sample sample) {
