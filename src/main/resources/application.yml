@@ -2,8 +2,12 @@
 spring:
   config:
     import:
-      - "optional:file:.env[.properties]"        # reads GROQ_API_KEY from the .env file
+      - "optional:file:.env[.properties]"        # reads the key and the switch for the local model
       - "classpath:evaluation.yml"               # the settings of the evaluation lab
+  profiles:
+    active: local-model-${LOCAL_MODEL:off}       # the switch in the .env file: on or off
+    group:
+      local-model-on: ollama                     # on: application-ollama.yml replaces the settings for Groq
   ai:
     openai:
       base-url: https://api.groq.com/openai/v1
