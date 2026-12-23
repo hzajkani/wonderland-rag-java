@@ -10,8 +10,8 @@ open. Claude (the AI in Claude Code) wrote the code and this text on 22 and 23 D
 - **Result:** the chatbot, the four stages of the lab and the project after each part of the course all run.
 - **What helped most:** a reranker that chooses from 20 candidates. Two of the six test questions failed without it
   and are answered correctly with it. One got worse, see [Results](#results).
-- **What is not proven:** nothing has run on Groq yet, because the API key was rejected. All results here come from a
-  smaller model, `gpt-oss:20b`, on a Mac.
+- **Where the numbers come from:** almost all of them from a small model, `gpt-oss:20b`, on a Mac. The chatbot and the
+  first of the four stages have also run on Groq, see [The baseline on Groq](#the-baseline-on-groq).
 
 ## How I worked
 
@@ -36,8 +36,22 @@ Runtime), and the index is a JSON file. You need a JDK and an API key, but no Py
 price: the search compares the question with every chunk. That is fine for the 127 chunks of one book, but not for
 millions. For those, another `VectorStore` from Spring AI can take its place.
 
-**Groq through the OpenAI protocol.** Ollama speaks the same protocol. So a local model needs other settings (the
-profile `ollama`), but no other code.
+**Groq through the OpenAI protocol.** Ollama speaks the same protocol. So a local model needs other settings, but no
+other code.
+
+**The local model is a switch, and it is off by default.** It takes 13 GB on the disk, and not every laptop has room
+for that.
+
+| Where | What you can change there |
+|---|---|
+| `.env`, the line `LOCAL_MODEL` | **The switch for this computer:** `on` is the local model with Ollama, `off` is Groq |
+| `src/main/resources/application.yml`, the line `active: local-model-${LOCAL_MODEL:off}` | What counts when the line in `.env` is missing: the word after the colon |
+| `src/main/resources/application-ollama.yml` | The settings of the local model, for example its name |
+
+The switch is in `.env`, because this file is not in git. So every computer keeps its own setting, and a `git pull`
+does not change it. Any other value, such as `true`, stops the final version before it sends anything. Otherwise it
+would have counted as `off`, and questions that should stay on the computer would have gone to Groq. How to set up the
+local model is in the [README](README.md#the-local-model-on-or-off).
 
 **Two LLMs.** The large one writes the answers. A small one does everything else: it rewrites questions, summarises
 the conversation and judges in the lab. Groq counts its limits per model, so this work does not use up the quota for
@@ -100,7 +114,7 @@ only used again if every setting that influences it is still the same.
 | Chunk size, overlap | 384, 40 | The three sizes scored almost the same. With 512, 17 of 94 chunks are longer than the embedding model can read |
 | Candidates for the reranker | 20 | The first scene of the book has rank 13 in the search. With 10 candidates, the reranker never sees it |
 | Passages for the LLM | 5 | See the next section |
-| HyDE | off | No gain in the lab, but one more LLM call for every question |
+| HyDE | off | No gain in the lab, fewer right answers in the count without a judge, and one more LLM call for every question |
 | Thinking level of the judge | low | `medium` did not judge better, but used 25 to 71 percent more tokens |
 
 ### Two passages or five: the decision I had to check again
@@ -153,8 +167,29 @@ How to read this:
   watch. With 20 candidates, both answers are right.
 - **It also costs something.** The question about the bottle was right in the baseline. The reranker prefers a scene
   with a different bottle, and now the chatbot names the right label but the wrong effect.
-- **HyDE made no difference overall.** One answer got better (the bottle, now with the right effect), another one got
-  worse (the first scene). But every question needs one more LLM call, on average about 1,200 tokens. So HyDE stays off.
+- **HyDE did not help.** In the lab, one answer got better (the bottle, now with the right effect) and another one got
+  worse (the first scene). In the count without a judge, 12 of the 16 answers contained the fact with HyDE, and 15
+  without it. Two of the lost answers were about why the White Rabbit is in a hurry: the model invented a story about
+  the court of the Queen of Hearts, and the search followed it to the wrong scenes. Every question also needs one more
+  LLM call, about 1,000 to 1,200 tokens. So HyDE stays off.
+
+### The baseline on Groq
+
+The table above comes from the Mac, because the first Groq key was rejected. With a new key, I repeated the first
+stage on Groq. For all six questions, the search found exactly the same passages as on the Mac:
+
+| Who answers and who judges | Faithfulness | Answer Correctness | Context Precision | Context Recall | Mean |
+|---|---|---|---|---|---|
+| Mac: `gpt-oss:20b` does both | 0.94 | 0.48 | 0.25 | 0.25 | 0.48 |
+| Groq: `gpt-oss-120b` answers, `gpt-oss-20b` judges | 0.71 | 0.51 | 0.42 | 0.25 | 0.47 |
+
+- **The larger model did not help.** I had expected better answers from it. But it fails at the same questions: it also
+  describes the last scene of the book instead of the first, and it does not know about the Rabbit's watch either. The
+  right passages were missing, so this can only be repaired in the search. That is what the reranker does.
+- **The judge does not always decide the same way.** Context Precision only looks at the passages. For the question
+  about the Caterpillar they were the same, and the score was 0.00 on the Mac and 1.00 on Groq. To the last question,
+  both models answered "I don't know.", and that got 0.53 and 0.78.
+- **So the almost equal averages prove little.** What counts is that the same questions failed.
 
 ## What went wrong on the way
 
@@ -169,6 +204,8 @@ How to read this:
 | Old scores were used again after a change of the model settings | These settings were missing in the key of the saved scores | They are part of the key, and a unit test checks it |
 | A document without text, such as a scanned PDF, was missing in silence | Nothing to index, and no message | The program names the file |
 | Groq's limit per minute would have stopped the evaluation | Groq can ask for a long pause, but the client waits 8 seconds at most and gave up after 3 retries | It retries 10 times, for up to 80 seconds |
+| On Groq, Context Precision failed for every question | Spring AI describes an `int` in a form with a `format`, and Groq allows that only for text. The local model had simply ignored it | The field is a `short`, and a unit test checks all forms of the judge |
+| `LOCAL_MODEL=true` used Groq without a word | At first, the switch only knew `on`, and everything else counted as `off` | Any other value stops the program, and the chat names the model at the start |
 | After cloning, only 62 of the 127 chunks would have been the same | Git was set to change line endings, also those of the book, and that shifts the chunks | `.gitattributes` keeps the files in `data/` exactly as they are |
 
 ## What was tested, and what was not
@@ -176,24 +213,28 @@ How to read this:
 | What | How | Result |
 |---|---|---|
 | All six stages and the final version | Compiled with JDK 25 | No errors |
-| Unit tests | 25 tests with JDK 25 and with JDK 27 | All pass |
+| Unit tests | 31 tests with JDK 25 and with JDK 27 | All pass |
 | Chatbot of Parts 1, 2, 3 and 6 | Conversations with the local model | All of them answer, and Part 6 understands follow-ups. Not every answer is right, see [Results](#results) |
 | Lab of Parts 4, 5 and 6 | Part 4 with all six questions, Parts 5 and 6 with one question and one metric | All of them run and save their results |
 | First start | A copy without any downloaded models, with JDK 27 | Downloaded both models, built the index and answered |
 | HyDE in the chat | Two questions, with a look at the logged requests | The model wrote its passages first, and both answers were right |
 | Summary of old messages | A conversation with a limit of 80 instead of 2,000 tokens | Works, but the summary keeps the content and not the exact words: asked for the very first question, the chatbot named a later one |
+| The switch for the local model | `on` and `off` in all seven versions, chats with both, and typical mistakes such as `true`, a missing model or a comment behind the value | Works, also without any key. Mistakes lead to a message |
 | Evaluation | All four stages with the local model | See [Results](#results) |
-| Groq's limits | A stand-in server with the same limits | The limit per minute only slows the run down. At the limit per day it stops, and the same command continues later |
+| Groq: the chatbot | Part 1, and five questions to the final version | Works. Four of the five answers were right; the first words of the Caterpillar were wrong |
+| Groq: the evaluation | The baseline with all six questions | Works after one fix (Context Precision, see above). A run that was cut off after five questions continued with the sixth |
+| Groq's limits | A stand-in server with the same limits, to save the real ones | The limit per minute only slows the run down. At the limit per day it stops, and the same command continues later |
 
-**Not tested:** Groq itself, Windows, Linux, and real documents other than the Alice book (only small test files, text
-and HTML).
+**Not tested:** the stages `chunking`, `reranker` and `hyde` on Groq, Windows, Linux, and real documents other than the
+Alice book (only small test files, text and HTML).
 
 ## What is still open
 
-1. **A valid Groq key.** After that, run the evaluation again: a larger model answers there, so the scores will
-   change.
+1. **The other three stages on Groq.** They need about 220 calls to the judge, and the free plan allows 100 per day. So
+   they take more than a day.
 2. **More test questions.** Six are too few to tell similar configurations apart.
 3. **Changed documents.** The index does not notice them. The [README](README.md#your-own-documents) says which
    folders to delete.
-4. **The course guide for this Java version,** in English and Persian, is still being finished. It is not part of this
-   repository, because `docs/` is excluded from git on purpose.
+
+The course guide for this Java version, in English and Persian, is finished. It is not part of this repository, because
+`docs/` is excluded from git on purpose.
