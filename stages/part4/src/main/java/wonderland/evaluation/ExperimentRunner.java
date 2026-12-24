@@ -9,13 +9,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import com.openai.errors.RateLimitException;
+import com.openai.errors.OpenAIServiceException;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.stereotype.Component;
 
@@ -37,6 +38,7 @@ public class ExperimentRunner {
     public ExperimentRunner(
             ChatClient.Builder chatClientBuilder,
             ChatModel chatModel,
+            @Value("${spring.ai.openai.base-url}") String service,
             Metrics metrics,
             Judge judge,
             ResultFiles resultFiles,
@@ -44,7 +46,7 @@ public class ExperimentRunner {
             EvaluationProperties lab) {
         this.chatClientBuilder = chatClientBuilder;
         OpenAiChatOptions model = (OpenAiChatOptions) chatModel.getOptions();
-        this.mainModel = Arrays.asList(model.getModel(), model.getTemperature(), model.getTopP(),
+        this.mainModel = Arrays.asList(service, model.getModel(), model.getTemperature(), model.getTopP(),
                 model.getReasoningEffort(), model.getMaxCompletionTokens()).toString();
         this.metrics = metrics;
         this.judge = judge;
@@ -59,12 +61,13 @@ public class ExperimentRunner {
         try {
             rows = scoreAll(experiments, checkpoint);
         } catch (RuntimeException e) {
-            if (NestedExceptionUtils.getMostSpecificCause(e) instanceof RateLimitException limit) {
-                IO.println("\nStopped by the rate limit: " + limit.getMessage());
-                IO.println("Every scored question is saved. Run the same command later to continue.");
-                return;
+            if (!isTheServiceDown(e)) {
+                throw e;
             }
-            throw e;
+            IO.println("\nStopped, because the LLM service does not answer: "
+                    + NestedExceptionUtils.getMostSpecificCause(e).getMessage());
+            IO.println("Every scored question is saved. Run the same command later to continue.");
+            return;
         }
         resultFiles.save(stage, rows);
         checkpoint.delete();
@@ -136,14 +139,27 @@ public class ExperimentRunner {
         for (String metric : lab.metrics()) {
             try {
                 scores.put(metric, metrics.score(metric, sample));
-            } catch (RateLimitException e) {
-                throw e;
             } catch (RuntimeException e) {
+                if (isTheServiceDown(e)) {
+                    throw e;
+                }
                 IO.println("  " + metric + " failed: " + e.getMessage());
                 scores.put(metric, Double.NaN);
             }
         }
         return scores;
+    }
+
+    /** No access, no credit, no such model, too many requests, no answer: the next question would fail as well. */
+    private static boolean isTheServiceDown(RuntimeException e) {
+        return switch (NestedExceptionUtils.getMostSpecificCause(e)) {
+            case IOException _ -> true;
+            case OpenAIServiceException refusal -> switch (refusal.statusCode()) {
+                case 401, 402, 403, 404, 429 -> true;
+                default -> refusal.statusCode() >= 500;
+            };
+            default -> false;
+        };
     }
 
     /** Every setting that influences a score. If one of them changes, the question is scored again. */

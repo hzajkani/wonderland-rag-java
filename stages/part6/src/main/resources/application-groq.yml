@@ -1,0 +1,12 @@
+# The settings for Groq: the same two models as on OpenRouter. The free plan has limits per minute and per day.
+#   LLM_PROVIDER=groq            switches it on, in the file .env
+spring:
+  ai:
+    openai:
+      base-url: https://api.groq.com/openai/v1
+      api-key: ${GROQ_API_KEY}
+
+wonderland:
+  evaluation:
+    question-limit: 1            # only the first question; 6 runs them all, on more than one day
+    pause: 60s                   # for the limit per minute

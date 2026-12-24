@@ -13,13 +13,15 @@ For every message, the chatbot
 5. has the LLM answer from these passages only, and
 6. remembers the conversation and condenses its older part when it gets too long.
 
-The embedding model and the reranker run on your computer. Only the LLM is a service, [Groq](https://groq.com),
-and it gets your questions and the passages that were found. [One switch](#the-local-model-on-or-off) replaces it with a
-local model.
+The embedding model and the reranker run on your computer. Only the LLM is a service, by default
+[OpenRouter](https://openrouter.ai), and it gets your questions and the passages that were found. One line in a file
+[replaces it](#who-answers) with Groq or with a model on your own computer.
 
 ## Start
 
-You need a JDK, version 25 or newer, and a [free API key](https://console.groq.com/keys) from Groq.
+You need a JDK, version 25 or newer, and an [API key](https://openrouter.ai/settings/keys) from OpenRouter with a
+little credit. A question to the chatbot costs less than a tenth of a cent. If you don't want to pay anything,
+use [Groq](#who-answers).
 
 ```
 cp .env.example .env      # then put your key into .env
@@ -37,30 +39,36 @@ export JAVA_HOME="$(/usr/libexec/java_home -v 25)"
 export JAVA_HOME="$(brew --prefix openjdk)/libexec/openjdk.jdk/Contents/Home"
 ```
 
-## The local model: on or off
+## Who answers
 
-By default, Groq answers. With [Ollama](https://ollama.com), a model on your own computer can do it instead: without a
-key, without limits, and your documents stay with you. One line in the file `.env` switches between the two:
+Two lines in the file `.env` decide which service or model answers:
 
 | Line in `.env` | Who answers | What it needs |
 |---|---|---|
-| `LOCAL_MODEL=off` | Groq, with `openai/gpt-oss-120b` | The key, but no space on the disk |
-| `LOCAL_MODEL=on` | Ollama on this computer, with `gpt-oss:20b` | 13 GB on the disk and about 16 GB of free memory |
+| `LLM_PROVIDER=openrouter` | OpenRouter, with `openai/gpt-oss-120b`. This is the default | `OPENROUTER_API_KEY`, and a few cents |
+| `LLM_PROVIDER=groq` | [Groq](https://groq.com), with the same model | `GROQ_API_KEY`. The free plan has limits per minute and per day |
+| `LOCAL_MODEL=on` | [Ollama](https://ollama.com) on this computer, with `gpt-oss:20b`, whatever `LLM_PROVIDER` says | 13 GB on the disk and about 16 GB of free memory, but no key. Your documents stay with you |
 
-Without this line, the switch is off. Before you switch it on for the first time, download the model:
+Without these lines, OpenRouter answers. Before you switch on the local model for the first time, download it:
 
 ```
 ollama pull gpt-oss:20b
 ```
 
-- **Every computer has its own switch,** because `.env` is not in git. On a laptop without enough space, leave it off.
-  The project never downloads this model by itself.
-- **For a single run,** write it in front of the command: `LOCAL_MODEL=on ./wonderland`.
-- **To see which model answers,** look at the first line of `./wonderland`. Any value other than `on` or `off` stops it.
-  The older versions `part1` to `part6` do not check this. They use Groq for any other value.
+- **Your `.env` only has a key for Groq?** Then add the line `LLM_PROVIDER=groq`, or a key for OpenRouter.
+- **Every computer has its own switches,** because `.env` is not in git. On a laptop without enough space, leave the
+  local model off. The project never downloads it by itself.
+- **For a single run,** write the switch in front of the command: `LLM_PROVIDER=groq ./wonderland`.
+- **To see which model answers,** look at the first line of `./wonderland`. A wrong value or a missing key stops it
+  before a question is sent. The older versions `part1` to `part6` do not check this. They use OpenRouter for any
+  other value, and without a key they report the error `401`.
+- **To use another model,** change its name: `model` and `helper-model` in `src/main/resources/application.yml`, and
+  `judge-model` in `evaluation.yml`. OpenRouter has [hundreds of them](https://openrouter.ai/models). The local model
+  is set in `application-ollama.yml`.
 - **To get the 13 GB back:** `ollama rm gpt-oss:20b`.
-- **To use another local model,** change its name in `src/main/resources/application-ollama.yml`. It is set there three
-  times.
+
+OpenRouter passes every request on to one of many companies that run the model. In its
+[privacy settings](https://openrouter.ai/settings/privacy) you can exclude those that store your data or train with it.
 
 ## Commands
 
@@ -79,10 +87,12 @@ mvnw.cmd -q spring-boot:run
 mvnw.cmd -q spring-boot:run "-Dspring-boot.run.arguments=evaluate baseline"
 ```
 
-The evaluation starts with one question. Set `question-limit: 6` in `evaluation.yml` for all of them. Groq's free
-plan allowed 100 requests per day and model in December 2026, and all four stages together need about 250 for the
-judge. When none are left, the run stops. They come back one by one, about four per hour, and the same command
-continues where the run stopped.
+All four stages of the evaluation together ask 60 questions and call the judge about 250 times. On OpenRouter, that
+took about 15 minutes and cost less than 3 cents on 24 December 2026. If the credit or a limit is used up, the run stops,
+and the same command continues there later.
+
+With Groq, a stage only asks the first question (`question-limit` in `application-groq.yml`). Its free plan allowed 100
+requests per day and model in December 2026, and they come back one by one, about four per hour.
 
 ## Your own documents
 
@@ -95,10 +105,12 @@ continues where the run stopped.
 
 | Path | Content |
 |---|---|
-| `.env` | Your key and the switch for the local model; not in git |
+| `.env` | Your keys and the two switches; not in git |
 | `src/main/resources/application.yml` | All settings of the chatbot |
-| `src/main/resources/application-ollama.yml` | The settings that change when the local model is on |
+| `src/main/resources/application-groq.yml` | The settings that change with Groq |
+| `src/main/resources/application-ollama.yml` | The settings that change with the local model |
 | `src/main/resources/evaluation.yml` | All settings of the evaluation, with the questions |
+| `src/main/java/wonderland/config` | The settings as Java values, and how errors from OpenRouter are handled |
 | `src/main/java/wonderland/engine` | The index, the chat engine and the chat loop |
 | `src/main/java/wonderland/models` | The helper LLM, HyDE and the reranker |
 | `src/main/java/wonderland/evaluation` | The experiments, the judge and the four metrics |

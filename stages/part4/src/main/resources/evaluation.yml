@@ -16,8 +16,8 @@ wonderland:
       - context_precision
       - context_recall
 
-    question-limit: 1    # only the first questions; 6 runs them all
-    pause: 60s           # after every question, for the limit per minute; 0s without a limit
+    question-limit: 6    # all of them; 1 is enough to try something out
+    pause: 0s            # after every question; a service with a limit per minute needs one
 
     # Stage 1: baseline
     baseline-top-k: 2

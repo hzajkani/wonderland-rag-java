@@ -31,20 +31,27 @@ public class WonderlandApplication {
     /** An ObjectProvider builds its object only when getObject() is called. */
     @Bean
     ApplicationRunner start(
+            @Value("${LLM_PROVIDER:openrouter}") String provider,
             @Value("${LOCAL_MODEL:off}") String localModel,
+            @Value("${spring.ai.openai.api-key}") String key,
             @Value("${spring.ai.openai.chat.model} at ${spring.ai.openai.base-url}") String llm,
             ObjectProvider<ChatLoop> chatLoop,
             ObjectProvider<Evaluation> evaluation,
             ObjectProvider<ResultFiles> resultFiles) {
         return arguments -> {
-            // Any other value would silently mean "off", and the questions would leave this computer
-            if (!localModel.strip().matches("on|off")) {
-                IO.println("LOCAL_MODEL has to be on or off, not " + localModel);
+            // Any other value would silently mean the default, and the questions would go to the wrong place
+            if (!provider.strip().matches("openrouter|groq") || !localModel.strip().matches("on|off")) {
+                IO.println("Wrong switch in the file .env: LLM_PROVIDER=" + provider + " (openrouter or groq), "
+                        + "LOCAL_MODEL=" + localModel + " (on or off)");
                 return;
             }
 
             List<String> words = arguments.getNonOptionArgs();
             String command = words.isEmpty() ? "chat" : words.getFirst();
+            if (key.isBlank() && !command.equals("results")) {
+                IO.println("There is no key in the file .env for " + llm);
+                return;
+            }
 
             if (command.equals("chat")) {
                 IO.println("LLM: " + llm);

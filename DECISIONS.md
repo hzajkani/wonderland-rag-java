@@ -1,17 +1,20 @@
 # What was built, and why
 
 This is the record of the project: what was done, for which reasons, what went wrong on the way, and what is still
-open. Claude (the AI in Claude Code) wrote the code and this text on 22 and 23 December 2026. "I" means Claude here.
+open. Claude (the AI in Claude Code) wrote the code and this text between 22 and 24 December 2026. "I" means Claude
+here.
 
 ## In short
 
 - **Task:** build the course project in Java instead of Python, with the latest Java LTS and the latest Spring AI. It
   is a chatbot that answers questions about your documents (RAG), and a lab that measures how good the answers are.
 - **Result:** the chatbot, the four stages of the lab and the project after each part of the course all run.
-- **What helped most:** a reranker that chooses from 20 candidates. Two of the six test questions failed without it
-  and are answered correctly with it. One got worse, see [Results](#results).
-- **Where the numbers come from:** almost all of them from a small model, `gpt-oss:20b`, on a Mac. The chatbot and the
-  first of the four stages have also run on Groq, see [The baseline on Groq](#the-baseline-on-groq).
+- **Where the answers come from:** by default from [OpenRouter](https://openrouter.ai), since 24 December 2026. Two
+  lines in `.env` switch to Groq or to a model on your own computer.
+- **What helped most:** a reranker that chooses from 20 candidates. Two of the six test questions failed without it in
+  every run, and with it they were right in every run. A third one stays unreliable, see [Results](#results).
+- **What it costs:** all four stages of the lab take about 15 minutes and less than 3 cents. One question to the
+  chatbot costs less than a tenth of a cent.
 
 ## How I worked
 
@@ -21,7 +24,8 @@ open. Claude (the AI in Claude Code) wrote the code and this text on 22 and 23 D
 3. **Built it part by part.** Parts 1 to 4 each ran with a real model before I went on. Parts 5 and 6 only had to
    compile at first; their real runs came later.
 4. **Wrote tests that need no model.** The unit tests use a simulated LLM, so they need no key and no network.
-5. **Measured.** All four stages of the lab ran with all six test questions.
+5. **Measured.** All four stages of the lab ran with all six test questions, three times on OpenRouter and once with a
+   local model.
 6. **Followed up on odd results.** Most of the corrections below began with an answer that looked wrong. I then read
    what had really been sent to the model.
 
@@ -36,26 +40,40 @@ Runtime), and the index is a JSON file. You need a JDK and an API key, but no Py
 price: the search compares the question with every chunk. That is fine for the 127 chunks of one book, but not for
 millions. For those, another `VectorStore` from Spring AI can take its place.
 
-**Groq through the OpenAI protocol.** Ollama speaks the same protocol. So a local model needs other settings, but no
-other code.
+**OpenRouter is the default service.** It passes every request on to one of the companies that run the model. One key
+is enough for hundreds of models, and with some credit there is no daily limit. The price: it is not free, and your
+questions and the passages go to one more company.
 
-**The local model is a switch, and it is off by default.** It takes 13 GB on the disk, and not every laptop has room
-for that.
+**Everything speaks the OpenAI protocol.** Groq and Ollama speak it as well. So another service needs other settings,
+but no other code.
+
+**Two switches in `.env`:**
 
 | Where | What you can change there |
 |---|---|
-| `.env`, the line `LOCAL_MODEL` | **The switch for this computer:** `on` is the local model with Ollama, `off` is Groq |
-| `src/main/resources/application.yml`, the line `active: local-model-${LOCAL_MODEL:off}` | What counts when the line in `.env` is missing: the word after the colon |
-| `src/main/resources/application-ollama.yml` | The settings of the local model, for example its name |
+| `.env`, the line `LLM_PROVIDER` | `openrouter` or `groq` |
+| `.env`, the line `LOCAL_MODEL` | `on` is the local model with Ollama and wins over the line above; `off` is the service |
+| `src/main/resources/application.yml`, the lines below `active:` | What counts when a line in `.env` is missing: the word after the colon |
+| `application-groq.yml` and `application-ollama.yml` in the same folder | The settings that are different for Groq and for the local model |
 
-The switch is in `.env`, because this file is not in git. So every computer keeps its own setting, and a `git pull`
-does not change it. Any other value, such as `true`, stops the final version before it sends anything. Otherwise it
-would have counted as `off`, and questions that should stay on the computer would have gone to Groq. How to set up the
-local model is in the [README](README.md#the-local-model-on-or-off).
+The switches are in `.env`, because this file is not in git. So every computer keeps its own setting, and a `git pull`
+does not change it. Any other value, such as `true` or `grok`, stops the final version before it sends anything.
+Otherwise it would have counted as the default, and questions that should stay on the computer would have gone to
+OpenRouter. The [README](README.md#who-answers) explains how to use them.
+
+**The local model is off by default.** It takes 13 GB on the disk, and not every laptop has room for that.
+
+**OpenRouter chooses the company, and I did not fix one.** I sent one question 30 times. Seven companies answered, 28
+answers were useful, and 2 said "I don't know". When I asked for certain companies, that happened in 3 of 63 cases. So
+fixing one would not have made the answers better, and a failure of that company would have stopped the program.
+
+**Every answer is searched for a hidden error.** OpenRouter sends the good status 200 before the model has written a
+word. If the model fails after that, only the text of the answer says so. The client library does not notice, and half
+an answer looks complete. `OpenRouterErrors` gives such an answer the status it should have had. Then the client asks
+again.
 
 **Two LLMs.** The large one writes the answers. A small one does everything else: it rewrites questions, summarises
-the conversation and judges in the lab. Groq counts its limits per model, so this work does not use up the quota for
-the answers.
+the conversation and judges in the lab. It costs a third of the large one.
 
 **A complete project for every part of the course,** in `stages/`. This repeats code on purpose, so that every step
 can be started and compared. The price: a correction has to be copied into several folders.
@@ -103,92 +121,101 @@ prompts three times.
 **"I don't know" gets no score for Faithfulness,** not a zero. Without claims there is nothing to check, so the answer
 does not count in this average.
 
-**Every scored question is saved at once.** The complete evaluation needs about 250 calls to the judge, and Groq's
-free plan allowed 100 per day and model in December 2026. So a run has to survive the daily limit. A saved score is
-only used again if every setting that influences it is still the same.
+**The judge has the temperature 0.** I sent it 24 prompts, six times each. With the default temperature, 8 of them got
+the same score every time, with 0 it was 15. The scores were also only half as far apart.
+
+**Every scored question is saved at once.** The complete evaluation calls the judge about 250 times. On the way the
+credit can run out, and Groq's free plan allows only 100 calls per day and model. So a run has to survive a stop. A
+saved score is only used again if every setting that influences it is still the same, also the address of the service.
+
+**A run stops when the next question would fail as well:** no credit, a wrong key, a used-up limit, an unknown model,
+or no service at all. The reason is in the message, and the same command continues later. Any other error costs a
+single score.
 
 ### Default settings
 
 | Setting | Value | Reason |
 |---|---|---|
-| Chunk size, overlap | 384, 40 | The three sizes scored almost the same. With 512, 17 of 94 chunks are longer than the embedding model can read |
+| Chunk size, overlap | 384, 40 | Only with this size, every needed passage is among the 20 candidates for the reranker. Without a reranker, 512 scored a little better (0.57 against 0.49), but 17 of its 94 chunks are longer than the embedding model can read |
 | Candidates for the reranker | 20 | The first scene of the book has rank 13 in the search. With 10 candidates, the reranker never sees it |
 | Passages for the LLM | 5 | See the next section |
-| HyDE | off | No gain in the lab, fewer right answers in the count without a judge, and one more LLM call for every question |
+| HyDE | off | No clear gain in the lab, fewer right answers in the count without a judge, and one more LLM call for every question |
 | Thinking level of the judge | low | `medium` did not judge better, but used 25 to 71 percent more tokens |
 
 ### Two passages or five: the decision I had to check again
 
-I had set five passages as the default when only half of that row was measured. The complete result spoke against it:
-the average was 0.64 with five passages and 0.73 with two. So I looked closer before keeping or changing it.
+I had set five passages as the default when only half of that row was measured. The complete result, then still with
+the local model, spoke against it: the average was 0.64 with five passages and 0.73 with two. So I looked closer
+before keeping or changing it.
 
-1. **The difference is noise.** The next stage of the lab measured the setting with five passages once more, without
-   any change, and got 0.73 instead of 0.64. That is exactly the average of the supposed winner. The judge is one
-   reason: of 46 prompts that it got more than once, only 32 received the same score every time.
-2. **The average even rewards a wrong answer.** With two passages, the chatbot says that Alice's bottle has no label.
-   That is wrong, but it repeats a passage about another bottle faithfully, so it gets the full score for
-   Faithfulness.
+1. **The judge cannot decide this.** The next stage of the lab measured the setting with five passages once more,
+   without any change, and got 0.73 instead of 0.64. On OpenRouter, the setting with five got averages from 0.64 to
+   0.78 in six runs, and the one with two from 0.67 to 0.77 in three.
+2. **An average can even hide a wrong answer.** In one run, the setting with five passages had the highest average of
+   all. But its chatbot said that Alice's bottle has no label. That is wrong, but it repeats a passage about another
+   bottle faithfully, so it gets the full score for Faithfulness.
 3. **So I counted without a judge.** I took 16 questions with one clear fact as the answer, such as "DRINK ME" or
-   "hedgehogs". The model got the chatbot's prompt, once with the best two and once with the best five passages, and a
-   program checked whether the answer contains the fact:
+   "hedgehogs". The model answered them three times with the best two and three times with the best five passages, and
+   a program checked whether the answer contains the fact:
 
-| Passages for the LLM | Needed passage was included | Answer contains the fact | Tokens per answer |
+| Passages for the LLM | Needed passage was included | Answer contains the fact, three runs | Tokens per answer |
 |---|---|---|---|
-| Best 2 of 20 | 10 of 16 | 9 of 16 | 1,107 |
-| Best 5 of 20 | 13 of 16 | 15 of 16 | 2,255 |
+| Best 2 of 20 | 10 of 16 | 10, 10 and 9 of 16 | 1,070 |
+| Best 5 of 20 | 13 of 16 | 13, 15 and 13 of 16 | 2,185 |
 
-No answer got worse with five passages, so five it is. The price is about twice as many tokens per answer. If that
-matters more to you, set `reranker-top-n: 2` in `application.yml`.
+So five it is. The price is about twice as many tokens per answer. And one question got worse: with five passages, the
+chatbot more often takes a later sentence of the Caterpillar for the first one (8 of 12 times, with two passages 2 of
+6). If the tokens matter more to you, set `reranker-top-n: 2` in `application.yml`.
 
-The 16 questions are eight different ones, each rewritten twice by the model, and every answer was generated once.
+The 16 questions are eight different ones, each rewritten twice by the model.
 
 ## Results
 
-Six questions, answered and judged by `gpt-oss:20b`:
+Six questions on OpenRouter, answered by `gpt-oss-120b` and judged by `gpt-oss-20b`. Every number is the average of
+three runs on 24 December 2026, and the last column shows the three means:
 
-| Stage | Configuration | Faithfulness | Answer Correctness | Context Precision | Context Recall | Mean |
-|---|---|---|---|---|---|---|
-| Baseline | 384 tokens, best 2 | 0.94 | 0.48 | 0.25 | 0.25 | 0.48 |
-| Chunking | 256 tokens, best 2 | 1.00 | 0.44 | 0.42 | 0.25 | 0.53 |
-| | 384 tokens, best 2 | 0.87 | 0.46 | 0.42 | 0.39 | 0.54 |
-| | 512 tokens, best 2 | 0.73 | 0.46 | 0.50 | 0.50 | 0.55 |
-| Reranker | 10 candidates, best 2 | 0.75 | 0.48 | 0.67 | 0.62 | 0.63 |
-| | 10 candidates, best 5 | 0.88 | 0.58 | 0.58 | 0.68 | 0.68 |
-| | 20 candidates, best 2 | 1.00 | 0.51 | 0.75 | 0.65 | 0.73 |
-| | 20 candidates, best 5 | 0.67 | 0.55 | 0.75 | 0.60 | 0.64 |
-| HyDE | Off (20 candidates, best 5) | 0.65 | 0.60 | 0.75 | 0.93 | 0.73 |
-| | On | 0.86 | 0.63 | 0.74 | 0.77 | 0.75 |
+| Stage | Configuration | Faithfulness | Answer Correctness | Context Precision | Context Recall | Mean | Single runs |
+|---|---|---|---|---|---|---|---|
+| Baseline | 384 tokens, best 2 | 0.85 | 0.37 | 0.36 | 0.32 | 0.48 | 0.43, 0.49, 0.51 |
+| Chunking | 256 tokens, best 2 | 0.98 | 0.44 | 0.30 | 0.29 | 0.51 | 0.51, 0.48, 0.53 |
+| | 384 tokens, best 2 | 0.88 | 0.38 | 0.39 | 0.30 | 0.49 | 0.53, 0.48, 0.46 |
+| | 512 tokens, best 2 | 0.93 | 0.44 | 0.56 | 0.37 | 0.57 | 0.63, 0.57, 0.52 |
+| Reranker | 10 candidates, best 2 | 1.00 | 0.43 | 0.58 | 0.50 | 0.63 | 0.63, 0.63, 0.62 |
+| | 10 candidates, best 5 | 0.83 | 0.54 | 0.64 | 0.59 | 0.65 | 0.68, 0.62, 0.66 |
+| | 20 candidates, best 2 | 0.92 | 0.52 | 0.81 | 0.60 | 0.71 | 0.67, 0.70, 0.77 |
+| | 20 candidates, best 5 | 0.91 | 0.54 | 0.75 | 0.75 | 0.74 | 0.74, 0.69, 0.78 |
+| HyDE | Off (20 candidates, best 5) | 0.78 | 0.57 | 0.75 | 0.63 | 0.69 | 0.64, 0.67, 0.75 |
+| | On | 0.90 | 0.53 | 0.75 | 0.68 | 0.71 | 0.71, 0.78, 0.65 |
 
 How to read this:
 
-- **Differences below about 0.1 mean nothing** with six questions and this judge. Two settings were measured twice,
-  and their averages were 0.48 and 0.54 (384 tokens, best 2), and 0.64 and 0.73 (20 candidates, best 5).
-- **The reranker is a real gain.** Without it, the chatbot does not find the first scene of the book or the Rabbit's
-  watch. With 20 candidates, both answers are right.
-- **It also costs something.** The question about the bottle was right in the baseline. The reranker prefers a scene
-  with a different bottle, and now the chatbot names the right label but the wrong effect.
-- **HyDE did not help.** In the lab, one answer got better (the bottle, now with the right effect) and another one got
-  worse (the first scene). In the count without a judge, 12 of the 16 answers contained the fact with HyDE, and 15
-  without it. Two of the lost answers were about why the White Rabbit is in a hurry: the model invented a story about
-  the court of the Queen of Hearts, and the search followed it to the wrong scenes. Every question also needs one more
-  LLM call, about 1,000 to 1,200 tokens. So HyDE stays off.
+- **Differences below about 0.1 mean nothing** with six questions and this judge. The same system got means from 0.43
+  to 0.53 (384 tokens, best 2, six runs) and from 0.64 to 0.78 (20 candidates, best 5, six runs).
+- **The reranker is a real gain.** It was ahead of the baseline in all three runs. Without it, the chatbot never found
+  the first scene of the book or the Rabbit's watch. With 20 candidates, it got both right every time. With 10, the
+  first scene was always wrong, because it has rank 13 in the search.
+- **The question about the bottle stays unreliable.** The book has two bottles. The reranker prefers the wrong one, and
+  only 3 of 15 answers had both the right label and the right effect.
+- **HyDE did not help.** Its average was higher twice and lower once. In the count without a judge, 12, 12 and 11 of
+  the 16 answers contained the fact with HyDE, and 13, 14 and 13 without it. Most of the lost answers were about why
+  the White Rabbit is in a hurry: the model invents a story, and the search follows it to other scenes. Every question
+  also needs one more LLM call, about 1,200 tokens and 9 seconds. So HyDE stays off.
 
-### The baseline on Groq
+### The same baseline with three services
 
-The table above comes from the Mac, because the first Groq key was rejected. With a new key, I repeated the first
-stage on Groq. For all six questions, the search found exactly the same passages as on the Mac:
+The search found exactly the same passages every time:
 
 | Who answers and who judges | Faithfulness | Answer Correctness | Context Precision | Context Recall | Mean |
 |---|---|---|---|---|---|
-| Mac: `gpt-oss:20b` does both | 0.94 | 0.48 | 0.25 | 0.25 | 0.48 |
-| Groq: `gpt-oss-120b` answers, `gpt-oss-20b` judges | 0.71 | 0.51 | 0.42 | 0.25 | 0.47 |
+| OpenRouter: `gpt-oss-120b` answers, `gpt-oss-20b` judges (three runs) | 0.85 | 0.37 | 0.36 | 0.32 | 0.48 |
+| Groq: the same two models (one run) | 0.71 | 0.51 | 0.42 | 0.25 | 0.47 |
+| Mac: `gpt-oss:20b` does both (one run) | 0.94 | 0.48 | 0.25 | 0.25 | 0.48 |
 
-- **The larger model did not help.** I had expected better answers from it. But it fails at the same questions: it also
-  describes the last scene of the book instead of the first, and it does not know about the Rabbit's watch either. The
-  right passages were missing, so this can only be repaired in the search. That is what the reranker does.
-- **The judge does not always decide the same way.** Context Precision only looks at the passages. For the question
-  about the Caterpillar they were the same, and the score was 0.00 on the Mac and 1.00 on Groq. To the last question,
-  both models answered "I don't know.", and that got 0.53 and 0.78.
+- **The larger model did not help.** I had expected better answers from it. But the questions about the first scene and
+  the Rabbit's watch failed with every service, because the right passages were missing. This can only be repaired in
+  the search, and that is what the reranker does.
+- **Neither the judge nor the model always decides the same way.** The last question got the answer "I don't know." in
+  all five runs, and scores from 0.40 to 0.78.
 - **So the almost equal averages prove little.** What counts is that the same questions failed.
 
 ## What went wrong on the way
@@ -205,7 +232,12 @@ stage on Groq. For all six questions, the search found exactly the same passages
 | A document without text, such as a scanned PDF, was missing in silence | Nothing to index, and no message | The program names the file |
 | Groq's limit per minute would have stopped the evaluation | Groq can ask for a long pause, but the client waits 8 seconds at most and gave up after 3 retries | It retries 10 times, for up to 80 seconds |
 | On Groq, Context Precision failed for every question | Spring AI describes an `int` in a form with a `format`, and Groq allows that only for text. The local model had simply ignored it | The field is a `short`, and a unit test checks all forms of the judge |
-| `LOCAL_MODEL=true` used Groq without a word | At first, the switch only knew `on`, and everything else counted as `off` | Any other value stops the program, and the chat names the model at the start |
+| `LOCAL_MODEL=true` asked the service on the internet without a word | At first, the switch only knew `on`, and everything else counted as `off` | Any other value stops the program, and the chat names the model and its address at the start |
+| An error in an answer with the status 200 looked like a good answer (seen with a stand-in server) | OpenRouter sends the status before the model starts | `OpenRouterErrors` looks into every answer, and the client asks again |
+| A run without credit would have been saved as complete, with gaps instead of scores | Only a rate limit (429) stopped a run | All errors that the next question would meet as well stop it |
+| Scores from Groq would have been used again on OpenRouter | Both services call the model `openai/gpt-oss-120b`, and the key of the saved scores did not contain the service | Its address is part of the key |
+| Without an API key, the first question ended with `401: Missing Authentication header` | Nobody had checked the key | The program checks it at the start and says which one is missing |
+| The correct answer "I don't know" sometimes got 0 points | The default temperature of the judge | The temperature is 0 |
 | After cloning, only 62 of the 127 chunks would have been the same | Git was set to change line endings, also those of the book, and that shifts the chunks | `.gitattributes` keeps the files in `data/` exactly as they are |
 
 ## What was tested, and what was not
@@ -213,27 +245,26 @@ stage on Groq. For all six questions, the search found exactly the same passages
 | What | How | Result |
 |---|---|---|
 | All six stages and the final version | Compiled with JDK 25 | No errors |
-| Unit tests | 31 tests with JDK 25 and with JDK 27 | All pass |
-| Chatbot of Parts 1, 2, 3 and 6 | Conversations with the local model | All of them answer, and Part 6 understands follow-ups. Not every answer is right, see [Results](#results) |
-| Lab of Parts 4, 5 and 6 | Part 4 with all six questions, Parts 5 and 6 with one question and one metric | All of them run and save their results |
-| First start | A copy without any downloaded models, with JDK 27 | Downloaded both models, built the index and answered |
-| HyDE in the chat | Two questions, with a look at the logged requests | The model wrote its passages first, and both answers were right |
-| Summary of old messages | A conversation with a limit of 80 instead of 2,000 tokens | Works, but the summary keeps the content and not the exact words: asked for the very first question, the chatbot named a later one |
-| The switch for the local model | `on` and `off` in all seven versions, chats with both, and typical mistakes such as `true`, a missing model or a comment behind the value | Works, also without any key. Mistakes lead to a message |
-| Evaluation | All four stages with the local model | See [Results](#results) |
-| Groq: the chatbot | Part 1, and five questions to the final version | Works. Four of the five answers were right; the first words of the Caterpillar were wrong |
-| Groq: the evaluation | The baseline with all six questions | Works after one fix (Context Precision, see above). A run that was cut off after five questions continued with the sixth |
+| Unit tests | 50 tests with JDK 25 and with JDK 27 | All pass |
+| Chatbot of Parts 1, 2, 3 and 6 | Conversations on OpenRouter | All of them answer, and Part 6 understands follow-ups. Not every answer is right, see [Results](#results) |
+| Lab of Parts 4, 5 and 6 | One question each on OpenRouter | All of them run and save their results |
+| First start | A copy without any downloaded models, with JDK 27 | Downloaded both models, built the index and answered, all in less than a minute |
+| HyDE in the chat | Three questions | All three answers were right |
+| Summary of old messages | A conversation with a limit of 80 instead of 2,000 tokens | Works, but the summary keeps the content and not the exact words: asked for the very first question, the chatbot did not know it any more |
+| Evaluation | All four stages, three times on OpenRouter and once with the local model | See [Results](#results). 720 calls to the judge, and not one score is missing |
+| The two switches | All three services in the final version, typical mistakes such as `true`, `grok`, a missing key or a missing model | Works. Mistakes lead to a message |
+| Groq | Part 1, the chatbot, the baseline with all six questions, and the lab with its default of one question | Works after one fix (Context Precision, see above) |
 | Groq's limits | A stand-in server with the same limits, to save the real ones | The limit per minute only slows the run down. At the limit per day it stops, and the same command continues later |
+| OpenRouter's errors | Stand-in servers that run out of credit or hide an error in a good answer | Without credit the run stops, and it continues later. A hidden error is repeated, and no score is lost |
 
 **Not tested:** the stages `chunking`, `reranker` and `hyde` on Groq, Windows, Linux, and real documents other than the
-Alice book (only small test files, text and HTML).
+Alice book (only small test files, text and HTML). The local model has not run in the lab again since OpenRouter became
+the default, only in a chat with the smaller `llama3.2:3b`.
 
 ## What is still open
 
-1. **The other three stages on Groq.** They need about 220 calls to the judge, and the free plan allows 100 per day. So
-   they take more than a day.
-2. **More test questions.** Six are too few to tell similar configurations apart.
-3. **Changed documents.** The index does not notice them. The [README](README.md#your-own-documents) says which
+1. **More test questions.** Six are too few to tell similar configurations apart.
+2. **Changed documents.** The index does not notice them. The [README](README.md#your-own-documents) says which
    folders to delete.
 
 The course guide for this Java version, in English and Persian, is finished. It is not part of this repository, because

@@ -3,6 +3,7 @@ package wonderland.evaluation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import java.net.ConnectException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -11,10 +12,13 @@ import java.util.stream.Stream;
 
 import com.openai.core.JsonField;
 import com.openai.core.http.Headers;
-import com.openai.errors.RateLimitException;
+import com.openai.errors.OpenAIIoException;
+import com.openai.errors.UnexpectedStatusCodeException;
 import com.openai.models.ErrorObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.document.Document;
 
@@ -29,6 +33,7 @@ class ExperimentRunnerTest {
     @TempDir
     Path folder;
 
+    String service = "https://service.one";
     String brokenFor = "";
     RuntimeException failure;
 
@@ -48,7 +53,7 @@ class ExperimentRunnerTest {
         EvaluationProperties lab = TestSettings.lab(folder, List.of("faithfulness"), QUESTIONS);
         Judge judge = new Judge(ChatClient.builder(model), lab);
         Metrics metrics = new Metrics(judge, mock(SemanticSimilarity.class));
-        new ExperimentRunner(ChatClient.builder(model), model, metrics, judge, new ResultFiles(lab),
+        new ExperimentRunner(ChatClient.builder(model), model, service, metrics, judge, new ResultFiles(lab),
                 TestSettings.product(folder, 2000, false), lab)
                 .run("baseline", List.of(new Experiment(
                         Map.of("chunk_size", 60), query -> List.of(new Document("a chunk")))));
@@ -80,9 +85,11 @@ class ExperimentRunnerTest {
                 """);
     }
 
-    @Test
-    void aRateLimitKeepsTheFinishedQuestionsForTheNextRun() throws Exception {
-        int promptsBefore = runIntoTheRateLimit();
+    /** No key, no credit, budget spent, no such model, too many requests, service down. */
+    @ParameterizedTest
+    @ValueSource(ints = {401, 402, 403, 404, 429, 500, 503})
+    void ifTheServiceRefusesTheFinishedQuestionsAreKeptForTheNextRun(int status) throws Exception {
+        int promptsBefore = stopAtTheSecondQuestion(refusal(status));
         run();
 
         assertThat(files()).containsExactly("baseline_detailed", "baseline_summary");
@@ -93,24 +100,47 @@ class ExperimentRunnerTest {
     }
 
     @Test
+    void withoutANetworkTheFinishedQuestionsAreKeptToo() throws Exception {
+        stopAtTheSecondQuestion(new OpenAIIoException("Request failed", new ConnectException("Connection refused")));
+    }
+
+    @Test
     void finishedQuestionsAreAskedAgainIfASettingOfTheModelHasChanged() throws Exception {
-        int promptsBefore = runIntoTheRateLimit();
+        int promptsBefore = stopAtTheSecondQuestion(refusal(429));
         model.temperature = 0.9;
         run();
 
+        assertThatBothQuestionsWereAskedSince(promptsBefore);
+    }
+
+    @Test
+    void finishedQuestionsAreAskedAgainOnAnotherService() throws Exception {
+        int promptsBefore = stopAtTheSecondQuestion(refusal(429));
+        service = "https://service.two";    // with the same model names
+        run();
+
+        assertThatBothQuestionsWereAskedSince(promptsBefore);
+    }
+
+    private void assertThatBothQuestionsWereAskedSince(int promptsBefore) {
         assertThat(model.prompts.subList(promptsBefore, model.prompts.size()))
                 .hasSize(4)    // one answer and one verdict for each of the two questions
                 .anySatisfy(prompt -> assertThat(prompt.getContents()).contains("one?"));
     }
 
-    /** Scores the first question and stops at the second one. Returns the number of prompts so far. */
-    private int runIntoTheRateLimit() throws Exception {
-        brokenFor = "Answer to two?";
-        failure = RateLimitException.builder()
+    private static RuntimeException refusal(int status) {
+        return UnexpectedStatusCodeException.builder()
+                .statusCode(status)
                 .headers(Headers.builder().build())
                 .error(JsonField.of(ErrorObject.builder()
-                        .message("tokens per day").code("rate_limit_exceeded").param("").type("tokens").build()))
+                        .message("the reason").code("any").param("").type("any").build()))
                 .build();
+    }
+
+    /** Scores the first question and stops at the second one. Returns the number of prompts so far. */
+    private int stopAtTheSecondQuestion(RuntimeException reason) throws Exception {
+        brokenFor = "Answer to two?";
+        failure = reason;
         run();
         assertThat(files()).containsExactly("baseline_checkpoint.jsonl");
 
@@ -125,6 +155,15 @@ class ExperimentRunnerTest {
         run();
 
         assertThat(file("baseline_summary")).endsWith("60,2,1.0,1.0\n");    // the average of the one good score
+        assertThat(file("baseline_detailed")).contains("NaN");
+    }
+
+    @Test
+    void aSingleBadRequestCostsOneScoreToo() throws Exception {
+        brokenFor = "Answer to two?";
+        failure = refusal(400);    // Groq answers like this if the judge does not fill in the form correctly
+        run();
+
         assertThat(file("baseline_detailed")).contains("NaN");
     }
 

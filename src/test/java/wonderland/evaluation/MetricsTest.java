@@ -35,6 +35,15 @@ class MetricsTest {
                 TestSettings.lab(Path.of("."), List.of(), List.of()));
     }
 
+    /** With the default temperature, the same prompt gets a different verdict much more often. */
+    @Test
+    void theJudgeHasTheTemperatureZero() {
+        FakeChatModel model = new FakeChatModel(prompt -> "{\"notKnown\": \"I don't know\", \"claims\": []}");
+        new Judge(ChatClient.builder(model), TestSettings.lab(Path.of("."), List.of(), List.of()))
+                .fillIn(Metrics.Claims.class, "Which claims does the answer make?");
+        assertThat(model.prompts.getFirst().getOptions().getTemperature()).isZero();
+    }
+
     @Test
     void faithfulnessIsTheShareOfSupportedClaims() {
         String form = """

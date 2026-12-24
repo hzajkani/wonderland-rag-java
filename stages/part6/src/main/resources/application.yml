@@ -2,16 +2,18 @@
 spring:
   config:
     import:
-      - "optional:file:.env[.properties]"        # reads the key and the switch for the local model
+      - "optional:file:.env[.properties]"        # reads the keys and the two switches
       - "classpath:evaluation.yml"               # the settings of the evaluation lab
   profiles:
-    active: local-model-${LOCAL_MODEL:off}       # the switch in the .env file: on or off
+    active:
+      - ${LLM_PROVIDER:openrouter}               # groq: application-groq.yml replaces the settings for OpenRouter
+      - local-model-${LOCAL_MODEL:off}           # on: application-ollama.yml replaces the settings for both
     group:
-      local-model-on: ollama                     # on: application-ollama.yml replaces the settings for Groq
+      local-model-on: ollama
   ai:
     openai:
-      base-url: https://api.groq.com/openai/v1
-      api-key: ${GROQ_API_KEY}
+      base-url: https://openrouter.ai/api/v1
+      api-key: ${OPENROUTER_API_KEY}
       max-retries: 10                            # 10 x 8 seconds, longer than any limit per minute
       chat:
         model: openai/gpt-oss-120b

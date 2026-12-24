@@ -18,6 +18,7 @@ public class Judge {
         this.chatClient = chatClientBuilder
                 .defaultOptions(OpenAiChatOptions.builder()
                         .model(settings.judgeModel())
+                        .temperature(0.0)       // the same question should get the same verdict
                         .reasoningEffort(settings.judgeReasoningEffort())
                         .maxCompletionTokens(settings.judgeMaxTokens()))
                 .build();
